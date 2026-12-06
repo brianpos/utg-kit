@@ -13,6 +13,7 @@
                 <th>Author</th>
                 <th>Custodian</th>
                 <th>Detail</th>
+                <th></th>
             </tr>
         </thead>
         <tbody>
@@ -29,6 +30,14 @@
                     <td>@entry.Author</td>
                     <td>@entry.AuthorizingGroup</td>
                     <td>@entry.Detail</td>
+                    <td class="history-actions">
+                        <button type="button" class="btn-edit-history" title="Edit history record"
+                                aria-label="Edit history record from @entry.Date" @onclick="() => OpenEditDialog(entry)">
+                            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                <path d="M11.1 1.3a1.5 1.5 0 0 1 2.1 0l1.5 1.5a1.5 1.5 0 0 1 0 2.1l-1.1 1.1-3.6-3.6 1.1-1.1ZM9.3 3.1 12.9 6.7 5 14.6l-3.6.4.4-3.6 7.5-8.3Z" />
+                            </svg>
+                        </button>
+                    </td>
                 </tr>
             }
         </tbody>
@@ -46,8 +55,16 @@ else
 {
     <div class="history-dialog-backdrop" @onclick="CloseDialog">
         <div class="history-dialog" @onclick:stopPropagation="true">
-            <h3>Add History Record</h3>
+            <h3>@(editingEntry is null ? "Add History Record" : "Edit History Record")</h3>
             <p class="history-dialog-ref">@ResourceReference</p>
+
+            @if (editingEntry is not null)
+            {
+                <div class="history-form-group">
+                    <label for="hx-date">Date</label>
+                    <input id="hx-date" type="date" @bind="historyDate" />
+                </div>
+            }
 
             <div class="history-form-group">
                 <label for="hx-activity">Activity</label>
@@ -60,16 +77,31 @@ else
                 </select>
             </div>
 
-            <div class="history-form-group">
-                <label for="hx-history-file">History Bundle</label>
-                <select id="hx-history-file" @bind="selectedHistoryFile">
-                    <option value="">— Create new bundle —</option>
-                    @foreach (var hf in historyFiles)
-                    {
-                        <option value="@hf">@hf</option>
-                    }
-                </select>
-            </div>
+            @if (editingEntry is null)
+            {
+                <div class="history-form-group">
+                    <label for="hx-history-file">History Bundle</label>
+                    <select id="hx-history-file" @bind="selectedHistoryFile">
+                        <option value="">— Create new bundle —</option>
+                        @foreach (var hf in historyFiles)
+                        {
+                            <option value="@hf">@hf</option>
+                        }
+                    </select>
+                </div>
+            }
+            else
+            {
+                <div class="history-form-group">
+                    <label for="hx-author">Author</label>
+                    <input id="hx-author" type="text" @bind="authorName" />
+                </div>
+
+                <div class="history-form-group">
+                    <label for="hx-custodian">Custodian</label>
+                    <input id="hx-custodian" type="text" @bind="custodianName" />
+                </div>
+            }
 
             <div class="history-form-group">
                 <label for="hx-comment">Comment</label>
@@ -102,8 +134,12 @@ else
     private IReadOnlyList<string> historyFiles = [];
 
     private bool showDialog;
+    private UtgKit.Core.Services.HistoryEntry? editingEntry;
+    private DateOnly? historyDate;
     private string activityCode = "UPDATE";
     private string selectedHistoryFile = "";
+    private string authorName = "";
+    private string custodianName = "";
     private string changeComment = "";
     private string? resultMessage;
     private bool resultIsError;
@@ -130,11 +166,17 @@ else
         ThoFileService.IndexChanged -= OnIndexChanged;
     }
 
-    private bool CanSubmit => !string.IsNullOrWhiteSpace(changeComment);
+    private bool CanSubmit =>
+        !string.IsNullOrWhiteSpace(changeComment)
+        && (editingEntry is null || historyDate.HasValue);
 
     private void OpenDialog()
     {
         showDialog = true;
+        editingEntry = null;
+        historyDate = null;
+        authorName = "";
+        custodianName = "";
         activityCode = "UPDATE";
         changeComment = "";
         selectedHistoryFile = "";
@@ -146,9 +188,24 @@ else
             selectedHistoryFile = historyFiles[0];
     }
 
+    private void OpenEditDialog(UtgKit.Core.Services.HistoryEntry entry)
+    {
+        showDialog = true;
+        editingEntry = entry;
+        historyDate = DateOnly.TryParse(entry.Date, out var parsedDate) ? parsedDate : null;
+        activityCode = entry.ActivityCode ?? "UPDATE";
+        authorName = entry.Author ?? "";
+        custodianName = entry.AuthorizingGroup ?? "";
+        changeComment = entry.Detail ?? "";
+        selectedHistoryFile = "";
+        resultMessage = null;
+        resultIsError = false;
+    }
+
     private void CloseDialog()
     {
         showDialog = false;
+        editingEntry = null;
     }
 
     private async Task HandleSubmit()
@@ -159,21 +216,35 @@ else
 
         try
         {
-            var authorName = await JS.InvokeAsync<string?>(
-                "localStorage.getItem", "utgkit-user-name");
-            var custodianName = await JS.InvokeAsync<string?>(
-                "localStorage.getItem", "utgkit-custodian");
+            if (editingEntry is null)
+            {
+                var localAuthorName = await JS.InvokeAsync<string?>(
+                    "localStorage.getItem", "utgkit-user-name");
+                var localCustodianName = await JS.InvokeAsync<string?>(
+                    "localStorage.getItem", "utgkit-custodian");
 
-            ThoFileService.AppendProvenanceEntry(
-                ResourceReference,
-                activityCode,
-                changeComment,
-                string.IsNullOrEmpty(selectedHistoryFile) ? null : selectedHistoryFile,
-                authorName,
-                custodianName);
+                ThoFileService.AppendProvenanceEntry(
+                    ResourceReference,
+                    activityCode,
+                    changeComment,
+                    string.IsNullOrEmpty(selectedHistoryFile) ? null : selectedHistoryFile,
+                    localAuthorName,
+                    localCustodianName);
+            }
+            else
+            {
+                ThoFileService.UpdateProvenanceEntry(
+                    ResourceReference,
+                    editingEntry,
+                    historyDate!.Value.ToString("yyyy-MM-dd"),
+                    activityCode,
+                    authorName,
+                    custodianName,
+                    changeComment);
+            }
 
             entries = ThoFileService.GetResourceHistory(ResourceReference);
-            resultMessage = "History record added.";
+            resultMessage = editingEntry is null ? "History record added." : "History record updated.";
             resultIsError = false;
 
             // Auto-close after a short delay

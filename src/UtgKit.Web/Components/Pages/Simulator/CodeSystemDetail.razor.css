@@ -90,9 +90,27 @@
 /* Concept table */
 .tho-concept-table {
     width: 100%;
+    table-layout: fixed;
     border-collapse: collapse;
     margin-bottom: 1.5rem;
     font-size: 0.875rem;
+}
+
+.concept-code-heading,
+.concept-code-cell {
+    width: 15rem;
+}
+
+.tho-concept-table .concept-display-heading,
+.tho-concept-table .concept-display-cell {
+    width: 24%;
+    min-width: 12rem;
+}
+
+.tho-concept-table .concept-definition-heading,
+.tho-concept-table .concept-definition-cell {
+    width: 48%;
+    min-width: 24rem;
 }
 
 .tho-concept-table th {
@@ -119,6 +137,194 @@
     border-radius: 3px;
     font-size: 0.85em;
     white-space: nowrap;
+}
+
+.concept-actions-heading,
+.concept-actions {
+    width: 3.5rem;
+    min-width: 3.5rem;
+    box-sizing: border-box;
+    padding-left: 0.35rem !important;
+    padding-right: 0.35rem !important;
+    text-align: right;
+}
+
+.concept-actions.is-editing {
+    width: 4.75rem;
+    min-width: 4.75rem;
+}
+
+.concept-view-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.1rem;
+}
+
+.concept-code-content {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.concept-status-deprecated {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    padding: 0.05rem 0.2rem 0.05rem 0.35rem;
+    color: #8a4b08;
+    background: #fff3cd;
+    border: 1px solid #ffe69c;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    line-height: 1.2;
+}
+
+.concept-status-restore,
+.tho-deprecate-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    color: #66717d;
+    background: transparent;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+}
+
+.concept-status-restore {
+    width: 1rem;
+    height: 1rem;
+    color: #8a4b08;
+    font-size: 0.95rem;
+}
+
+.tho-deprecate-button {
+    width: 1.4rem;
+    height: 1.4rem;
+    font-size: 1rem;
+    opacity: 0.7;
+}
+
+.concept-view-actions .tho-pencil-button {
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: 0.2rem;
+}
+
+.concept-status-restore:hover:not(:disabled),
+.tho-deprecate-button:hover:not(:disabled),
+.concept-status-restore:focus-visible,
+.tho-deprecate-button:focus-visible {
+    color: #a12622;
+    background: #fbe9e7;
+    opacity: 1;
+}
+
+.concept-status-restore:disabled,
+.tho-deprecate-button:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+
+.tho-pencil-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    padding: 0.35rem;
+    color: #66717d;
+    background: transparent;
+    border: none;
+    border-radius: 3px;
+    cursor: pointer;
+    opacity: 0.7;
+}
+
+.tho-pencil-button svg {
+    width: 0.9rem;
+    height: 0.9rem;
+    fill: currentColor;
+}
+
+.tho-pencil-button:hover:not(:disabled),
+.tho-pencil-button:focus-visible {
+    color: #005daa;
+    background: #edf4fa;
+    opacity: 1;
+}
+
+.tho-pencil-button:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+
+.tho-markdown {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.tho-markdown > :first-child {
+    margin-top: 0;
+}
+
+.tho-markdown > :last-child {
+    margin-bottom: 0;
+}
+
+.tho-inline-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0.35rem 0.45rem;
+    font: inherit;
+    border: 1px solid #80b7df;
+    border-radius: 3px;
+}
+
+textarea.tho-inline-input {
+    min-height: 4.5rem;
+    resize: vertical;
+}
+
+.tho-inline-actions {
+    display: flex;
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.tho-inline-actions button {
+    min-width: 4rem;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.8rem;
+    border: 1px solid #adb5bd;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.tho-inline-save {
+    color: #fff;
+    background: #005daa;
+    border-color: #005daa !important;
+}
+
+.tho-inline-cancel {
+    background: #fff;
+}
+
+.tho-inline-actions button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.tho-inline-error {
+    margin-top: 0.35rem;
+    color: #a12622;
+    font-size: 0.8rem;
 }
 
 /* Not-found alert */

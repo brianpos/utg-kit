@@ -6,6 +6,7 @@ namespace UtgKit.Core.Services;
 /// </summary>
 public sealed record HistoryEntry(
     string BundleId,
+    int EntryIndex,
     string Date,
     string? ActivityCode,
     string? ActivityDisplay,

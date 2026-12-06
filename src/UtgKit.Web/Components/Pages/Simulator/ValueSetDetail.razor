@@ -178,18 +178,22 @@ else
 
     @if (valueSet.Expansion?.Contains?.Count > 0)
     {
-        <h3>Expansion@(wasExpanded ? " (generated)" : "")</h3>
+        <h3>Expansion@(GetExpansionLabel())</h3>
         <table class="tho-concept-table">
             <thead>
                 <tr>
                     <th>System</th>
                     <th>Code</th>
                     <th>Display</th>
+                    @foreach (var propertyCode in expansionPropertyCodes)
+                    {
+                        <th>@GetPropertyLabel(propertyCode)</th>
+                    }
                     <th>Definition</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach (var item in valueSet.Expansion.Contains)
+                @foreach (var item in FlattenExpansionContains(valueSet.Expansion.Contains))
                 {
                     <tr>
                         <td>@if (item.System is not null && codeSystemIds.TryGetValue(item.System, out var expCsId))
@@ -198,6 +202,10 @@ else
                             {@item.System}</td>
                         <td><code>@item.Code</code></td>
                         <td>@item.Display</td>
+                        @foreach (var propertyCode in expansionPropertyCodes)
+                        {
+                            <td>@GetConceptProperty(item, propertyCode)</td>
+                        }
                         <td>@GetConceptDefinition(item)</td>
                     </tr>
                 }
@@ -216,7 +224,8 @@ else
 
     private ValueSet? valueSet;
     private string? fmm;
-    private bool wasExpanded;
+    private UtgKit.Core.Services.ValueSetExpansionResult expansionResult =
+        UtgKit.Core.Services.ValueSetExpansionResult.NotGenerated;
     private Tab activeTab = Tab.Narrative;
     private string? xmlContent;
     private string? jsonContent;
@@ -224,6 +233,7 @@ else
     private Dictionary<string, CodeSystem?> loadedCodeSystems = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<string> resourceGroups = [];
     private IReadOnlyList<string> availableGroups = [];
+    private IReadOnlyList<string> expansionPropertyCodes = [];
     private string selectedGroup = "";
 
     private enum Tab { Narrative, Xml, Json }
@@ -260,11 +270,12 @@ else
             xmlContent = ThoFileService.SerializeToXml(valueSet);
             jsonContent = ThoFileService.SerializeToJson(valueSet);
 
-            // If the ValueSet has no expansion, try to expand it using local CodeSystems.
-            // This only affects the Narrative tab rendering. Use the async API to
-            // avoid sync-over-async deadlocks on the renderer SynchronizationContext.
-            wasExpanded = valueSet.Expansion?.Contains?.Count is null or 0
-                && await ExpansionService.TryExpandAsync(valueSet);
+            // If the ValueSet has no expansion, try local CodeSystems before the configured server.
+            expansionResult = valueSet.Expansion?.Contains?.Count is null or 0
+                ? await ExpansionService.TryExpandAsync(valueSet)
+                : UtgKit.Core.Services.ValueSetExpansionResult.NotGenerated;
+
+            expansionPropertyCodes = GetExpansionPropertyCodes(valueSet.Expansion?.Contains);
 
             // Build a lookup of CodeSystem canonical URLs to local IDs for navigation links.
             codeSystemIds = CollectSystemUrls(valueSet)
@@ -275,6 +286,60 @@ else
         }
 
         LoadManifestGroupInfo();
+    }
+
+    private static IReadOnlyList<string> GetExpansionPropertyCodes(
+        IEnumerable<ValueSet.ContainsComponent>? items)
+    {
+        const string statusProperty = "http://hl7.org/fhir/concept-properties#status";
+        return FlattenExpansionContains(items)
+            .SelectMany(item => item.Property ?? [])
+            .Select(property => property.Code)
+            .Where(code => !string.IsNullOrEmpty(code))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(code => !string.Equals(code, "status", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(code, statusProperty, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(code => code, StringComparer.OrdinalIgnoreCase)
+            .ToList()!;
+    }
+
+    private static IEnumerable<ValueSet.ContainsComponent> FlattenExpansionContains(
+        IEnumerable<ValueSet.ContainsComponent>? items)
+    {
+        if (items is null)
+            yield break;
+
+        foreach (var item in items)
+        {
+            yield return item;
+            foreach (var child in FlattenExpansionContains(item.Contains))
+                yield return child;
+        }
+    }
+
+    private static string GetPropertyLabel(string code) =>
+        code.Equals("http://hl7.org/fhir/concept-properties#status", StringComparison.OrdinalIgnoreCase)
+            ? "status"
+            : code;
+
+    private static string? GetConceptProperty(ValueSet.ContainsComponent item, string code) =>
+        string.Join(
+            ", ",
+            item.Property?
+                .Where(property => string.Equals(property.Code, code, StringComparison.OrdinalIgnoreCase))
+                .Select(property => property.Value?.ToString())
+                .Where(value => !string.IsNullOrEmpty(value)) ?? []);
+
+    private string GetExpansionLabel()
+    {
+        if (!expansionResult.WasGenerated)
+            return "";
+
+        var source = string.IsNullOrEmpty(expansionResult.Source)
+            ? ""
+            : $" by {expansionResult.Source}";
+        var subset = expansionResult.IsSubset ? " — subset" : "";
+        return $" (generated{source}{subset})";
     }
 
     private void OnIndexChanged()

@@ -46,8 +46,8 @@ public class ThoFileService
     });
 
     private readonly object _indexLock = new();
-    private readonly SemaphoreSlim _asyncIndexLock = new(1, 1);
     private ResourceIndex? _index;
+    private System.Threading.Tasks.Task<ResourceIndex>? _indexBuildTask;
 
     /// <summary>
     /// Raised during index building with the latest progress.
@@ -150,6 +150,181 @@ public class ThoFileService
 
     public CodeSystem? LoadCodeSystemByUrl(string canonicalUrl)
         => LoadResource<CodeSystem>(GetCodeSystemIndexEntryByUrl(canonicalUrl));
+
+    /// <summary>
+    /// Updates one display or definition field on a uniquely identified concept and persists the resource.
+    /// </summary>
+    public CodeSystem UpdateCodeSystemConcept(
+        string id,
+        string conceptCode,
+        CodeSystemConceptField field,
+        string? value)
+    {
+        var entry = GetCodeSystemIndexEntry(id)
+            ?? throw new InvalidOperationException($"CodeSystem '{id}' was not found.");
+        var codeSystem = ParseResource<CodeSystem>(entry.FilePath)
+            ?? throw new InvalidOperationException($"CodeSystem '{id}' could not be loaded from '{entry.FilePath}'.");
+        var matches = FindConcepts(codeSystem.Concept, conceptCode).ToList();
+
+        if (matches.Count == 0)
+            throw new InvalidOperationException($"Concept '{conceptCode}' was not found in CodeSystem '{id}'.");
+        if (matches.Count > 1)
+            throw new InvalidOperationException($"Concept code '{conceptCode}' is not unique in CodeSystem '{id}'.");
+
+        var concept = matches[0];
+        var persistedValue = string.IsNullOrEmpty(value) ? null : value;
+        var currentValue = field switch
+        {
+            CodeSystemConceptField.Display => concept.Display,
+            CodeSystemConceptField.Definition => concept.Definition,
+            _ => throw new ArgumentOutOfRangeException(nameof(field), field, "Unsupported concept field.")
+        };
+
+        if (string.Equals(currentValue, persistedValue, StringComparison.Ordinal))
+            return codeSystem;
+
+        switch (field)
+        {
+            case CodeSystemConceptField.Display:
+                concept.Display = persistedValue;
+                break;
+            case CodeSystemConceptField.Definition:
+                concept.Definition = persistedValue;
+                break;
+        }
+
+        PersistCodeSystem(entry, codeSystem);
+        _logger.LogInformation(
+            "Updated {Field} for concept {ConceptCode} in CodeSystem {CodeSystemId}",
+            field,
+            conceptCode,
+            id);
+
+        return codeSystem;
+    }
+
+    /// <summary>
+    /// Updates the display and definition on one concept in a single persisted write.
+    /// </summary>
+    public CodeSystem UpdateCodeSystemConcept(
+        string id,
+        string conceptCode,
+        string? display,
+        string? definition)
+    {
+        var entry = GetCodeSystemIndexEntry(id)
+            ?? throw new InvalidOperationException($"CodeSystem '{id}' was not found.");
+        var codeSystem = ParseResource<CodeSystem>(entry.FilePath)
+            ?? throw new InvalidOperationException($"CodeSystem '{id}' could not be loaded from '{entry.FilePath}'.");
+        var matches = FindConcepts(codeSystem.Concept, conceptCode).ToList();
+
+        if (matches.Count == 0)
+            throw new InvalidOperationException($"Concept '{conceptCode}' was not found in CodeSystem '{id}'.");
+        if (matches.Count > 1)
+            throw new InvalidOperationException($"Concept code '{conceptCode}' is not unique in CodeSystem '{id}'.");
+
+        var concept = matches[0];
+        var persistedDisplay = string.IsNullOrEmpty(display) ? null : display;
+        var persistedDefinition = string.IsNullOrEmpty(definition) ? null : definition;
+        if (concept.Display == persistedDisplay && concept.Definition == persistedDefinition)
+            return codeSystem;
+
+        concept.Display = persistedDisplay;
+        concept.Definition = persistedDefinition;
+        PersistCodeSystem(entry, codeSystem);
+        _logger.LogInformation(
+            "Updated display and definition for concept {ConceptCode} in CodeSystem {CodeSystemId}",
+            conceptCode,
+            id);
+
+        return codeSystem;
+    }
+
+    /// <summary>
+    /// Sets or removes the deprecated concept status without deleting the concept.
+    /// </summary>
+    public CodeSystem SetCodeSystemConceptDeprecated(
+        string id,
+        string conceptCode,
+        bool deprecated)
+    {
+        var entry = GetCodeSystemIndexEntry(id)
+            ?? throw new InvalidOperationException($"CodeSystem '{id}' was not found.");
+        var codeSystem = ParseResource<CodeSystem>(entry.FilePath)
+            ?? throw new InvalidOperationException($"CodeSystem '{id}' could not be loaded from '{entry.FilePath}'.");
+        var matches = FindConcepts(codeSystem.Concept, conceptCode).ToList();
+
+        if (matches.Count == 0)
+            throw new InvalidOperationException($"Concept '{conceptCode}' was not found in CodeSystem '{id}'.");
+        if (matches.Count > 1)
+            throw new InvalidOperationException($"Concept code '{conceptCode}' is not unique in CodeSystem '{id}'.");
+
+        var concept = matches[0];
+        concept.Property ??= [];
+        var statusProperties = concept.Property
+            .Where(property => property.Code == "status")
+            .ToList();
+        var alreadyDeprecated = statusProperties.Any(property =>
+            string.Equals(property.Value?.ToString(), "deprecated", StringComparison.OrdinalIgnoreCase));
+
+        if (alreadyDeprecated == deprecated)
+            return codeSystem;
+
+        if (deprecated)
+        {
+            var statusProperty = statusProperties.FirstOrDefault();
+            if (statusProperty is null)
+            {
+                statusProperty = new CodeSystem.ConceptPropertyComponent { Code = "status" };
+                concept.Property.Add(statusProperty);
+            }
+            statusProperty.Value = new Code("deprecated");
+        }
+        else
+        {
+            foreach (var property in statusProperties.Where(property =>
+                         string.Equals(property.Value?.ToString(), "deprecated", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                concept.Property.Remove(property);
+            }
+        }
+
+        PersistCodeSystem(entry, codeSystem);
+        _logger.LogInformation(
+            "{Action} concept {ConceptCode} in CodeSystem {CodeSystemId}",
+            deprecated ? "Deprecated" : "Restored",
+            conceptCode,
+            id);
+
+        return codeSystem;
+    }
+
+    private void PersistCodeSystem(CodeSystemIndexEntry entry, CodeSystem codeSystem)
+    {
+        using var _ = SuppressWatcher();
+        var serialized = entry.FilePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            ? _jsonSerializer.SerializeToString(codeSystem)
+            : "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" + _xmlSerializer.SerializeToString(codeSystem);
+        File.WriteAllText(entry.FilePath, serialized);
+        ReindexFile(entry.FilePath);
+    }
+
+    private static IEnumerable<CodeSystem.ConceptDefinitionComponent> FindConcepts(
+        IEnumerable<CodeSystem.ConceptDefinitionComponent>? concepts,
+        string code)
+    {
+        if (concepts is null)
+            yield break;
+
+        foreach (var concept in concepts)
+        {
+            if (string.Equals(concept.Code, code, StringComparison.Ordinal))
+                yield return concept;
+
+            foreach (var child in FindConcepts(concept.Concept, code))
+                yield return child;
+        }
+    }
 
     #endregion
 
@@ -565,6 +740,113 @@ public class ThoFileService
         }
     }
 
+    /// <summary>
+    /// Updates an existing history Provenance inside its history bundle and refreshes the index.
+    /// </summary>
+    public void UpdateProvenanceEntry(
+        string resourceReference,
+        HistoryEntry historyEntry,
+        string date,
+        string activityCode,
+        string authorName,
+        string custodianName,
+        string changeComment)
+    {
+        if (!DateOnly.TryParse(date, out var updatedDate))
+            throw new ArgumentException("Enter a valid history date.", nameof(date));
+
+        var index = EnsureIndex();
+        var bundleEntry = index.Bundles.GetValueOrDefault(historyEntry.BundleId)
+            ?? throw new InvalidOperationException($"History bundle '{historyEntry.BundleId}' was not found.");
+        var bundle = ParseResource<Bundle>(bundleEntry.FilePath)
+            ?? throw new InvalidOperationException($"History bundle '{historyEntry.BundleId}' could not be loaded.");
+
+        if (bundle.Entry is null || historyEntry.EntryIndex < 0 || historyEntry.EntryIndex >= bundle.Entry.Count
+            || bundle.Entry[historyEntry.EntryIndex].Resource is not Provenance provenance)
+        {
+            throw new InvalidOperationException("The selected history record no longer exists.");
+        }
+
+        if (provenance.Target?.Any(target =>
+                string.Equals(target.Reference, resourceReference, StringComparison.OrdinalIgnoreCase)) != true)
+        {
+            throw new InvalidOperationException("The selected history record does not belong to this resource.");
+        }
+
+        var currentRecorded = provenance.Recorded ?? DateTimeOffset.UtcNow;
+        provenance.Recorded = new DateTimeOffset(
+            updatedDate.Year,
+            updatedDate.Month,
+            updatedDate.Day,
+            currentRecorded.Hour,
+            currentRecorded.Minute,
+            currentRecorded.Second,
+            currentRecorded.Offset);
+
+        var authorization = provenance.Authorization?.FirstOrDefault();
+        if (authorization is null)
+        {
+            authorization = new CodeableReference { Concept = new CodeableConcept() };
+            provenance.Authorization ??= [];
+            provenance.Authorization.Add(authorization);
+        }
+        authorization.Concept ??= new CodeableConcept();
+        authorization.Concept.Text = changeComment;
+
+        var activityCoding = provenance.Activity?.Coding?.FirstOrDefault();
+        if (activityCoding is null)
+        {
+            activityCoding = new Coding
+            {
+                System = "http://terminology.hl7.org/CodeSystem/v3-DataOperation"
+            };
+            provenance.Activity ??= new CodeableConcept();
+            provenance.Activity.Coding ??= [];
+            provenance.Activity.Coding.Add(activityCoding);
+        }
+        activityCoding.Code = activityCode;
+        activityCoding.Display = null;
+
+        SetProvenanceAgent(provenance, "author", authorName);
+        SetProvenanceAgent(provenance, "custodian", custodianName);
+
+        using var _ = SuppressWatcher();
+        File.WriteAllText(bundleEntry.FilePath, _jsonSerializer.SerializeToString(bundle));
+        ReindexFile(bundleEntry.FilePath);
+        _logger.LogInformation(
+            "Updated history entry {EntryIndex} in bundle {BundleId} for {ResourceReference}",
+            historyEntry.EntryIndex,
+            historyEntry.BundleId,
+            resourceReference);
+    }
+
+    private static void SetProvenanceAgent(Provenance provenance, string role, string displayName)
+    {
+        provenance.Agent ??= [];
+        var agent = provenance.Agent.FirstOrDefault(candidate =>
+            candidate.Type?.Coding?.Any(coding => coding.Code == role) == true);
+        if (agent is null)
+        {
+            agent = new Provenance.AgentComponent
+            {
+                Type = new CodeableConcept
+                {
+                    Coding =
+                    [
+                        new Coding
+                        {
+                            System = "http://terminology.hl7.org/CodeSystem/provenance-participant-type",
+                            Code = role
+                        }
+                    ]
+                }
+            };
+            provenance.Agent.Add(agent);
+        }
+
+        agent.Who = new ResourceReference { Display = displayName };
+    }
+
     #endregion
 
     /// <summary>
@@ -576,6 +858,7 @@ public class ThoFileService
         lock (_indexLock)
         {
             _index = null;
+            _indexBuildTask = null;
         }
         lock (_parsingErrorsLock)
         {
@@ -957,51 +1240,50 @@ public class ThoFileService
         return ParseResource<T>(entry.FilePath);
     }
 
-    private ResourceIndex EnsureIndex()
+    private ResourceIndex EnsureIndex() => EnsureIndexAsync().GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Ensures the resource index is built once, reporting progress during the initial build.
+    /// All synchronous and asynchronous callers share the same build operation.
+    /// </summary>
+    private System.Threading.Tasks.Task<ResourceIndex> EnsureIndexAsync()
     {
         lock (_indexLock)
         {
             if (_index is not null)
-                return _index;
+                return System.Threading.Tasks.Task.FromResult(_index);
+            if (_indexBuildTask is not null)
+                return _indexBuildTask;
 
-            _index = BuildIndex();
-            _logger.LogInformation(
-                "Built resource index: {CS} CodeSystems, {VS} ValueSets, {CM} ConceptMaps, " +
-                "{B} Bundles, {L} Lists, {P} Provenances",
-                _index.CodeSystems.Count, _index.ValueSets.Count, _index.ConceptMaps.Count,
-                _index.Bundles.Count, _index.Lists.Count, _index.Provenances.Count);
-            return _index;
+            _indexBuildTask = BuildIndexAsync();
+            return _indexBuildTask;
         }
     }
 
-    /// <summary>
-    /// Ensures the resource index is built, reporting progress during the initial build.
-    /// Returns immediately if the index is already cached.
-    /// </summary>
-    private async System.Threading.Tasks.Task<ResourceIndex> EnsureIndexAsync()
+    private async System.Threading.Tasks.Task<ResourceIndex> BuildIndexAsync()
     {
-        // Fast path: index already built
-        if (_index is not null)
-            return _index;
-
-        await _asyncIndexLock.WaitAsync();
         try
         {
-            // Double-check after acquiring lock
-            if (_index is not null)
-                return _index;
+            var index = await System.Threading.Tasks.Task.Run(BuildIndex).ConfigureAwait(false);
+            lock (_indexLock)
+            {
+                _index = index;
+            }
 
-            _index = await System.Threading.Tasks.Task.Run(BuildIndex);
             _logger.LogInformation(
                 "Built resource index: {CS} CodeSystems, {VS} ValueSets, {CM} ConceptMaps, " +
                 "{B} Bundles, {L} Lists, {P} Provenances",
-                _index.CodeSystems.Count, _index.ValueSets.Count, _index.ConceptMaps.Count,
-                _index.Bundles.Count, _index.Lists.Count, _index.Provenances.Count);
-            return _index;
+                index.CodeSystems.Count, index.ValueSets.Count, index.ConceptMaps.Count,
+                index.Bundles.Count, index.Lists.Count, index.Provenances.Count);
+            return index;
         }
-        finally
+        catch
         {
-            _asyncIndexLock.Release();
+            lock (_indexLock)
+            {
+                _indexBuildTask = null;
+            }
+            throw;
         }
     }
 
@@ -1030,17 +1312,54 @@ public class ThoFileService
         foreach (var file in files)
         {
             var resource = ParseResource<Resource>(file);
-            if (resource?.Id is null)
-                continue;
-
-            switch (resource)
+            if (resource?.Id is not null)
             {
-                case CodeSystem cs:
-                    codeSystems[cs.Id] = new CodeSystemIndexEntry(
-                        file, cs.Id, cs.Url, cs.Version, cs.Name, cs.Title,
-                        cs.Status, cs.Description, GetOwner(cs), cs.Date,
-                        cs.Content, CountConcepts(cs.Concept));
-                    break;
+                AddBuiltResourceToIndex(
+                    codeSystems,
+                    valueSets,
+                    conceptMaps,
+                    bundles,
+                    lists,
+                    provenances,
+                    history,
+                    file,
+                    resource);
+            }
+
+            processedFiles++;
+            if (processedFiles % 50 == 0 || processedFiles == totalFiles)
+                ReportProgress(new IndexingProgress(totalFiles, processedFiles));
+        }
+
+        // Build manifest group index from rendering manifests
+        var manifestGroups = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var manifestGroupMembers = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        BuildManifestGroupIndex(manifestGroups, manifestGroupMembers);
+
+        ParsingErrorsChanged?.Invoke();
+
+        return new ResourceIndex(codeSystems, valueSets, conceptMaps, bundles, lists, provenances, history, manifestGroups, manifestGroupMembers);
+    }
+
+    private void AddBuiltResourceToIndex(
+        Dictionary<string, CodeSystemIndexEntry> codeSystems,
+        Dictionary<string, ValueSetIndexEntry> valueSets,
+        Dictionary<string, ConceptMapIndexEntry> conceptMaps,
+        Dictionary<string, BundleIndexEntry> bundles,
+        Dictionary<string, ListIndexEntry> lists,
+        Dictionary<string, ProvenanceIndexEntry> provenances,
+        Dictionary<string, List<HistoryEntry>> history,
+        string file,
+        Resource resource)
+    {
+        switch (resource)
+        {
+            case CodeSystem cs:
+                codeSystems[cs.Id] = new CodeSystemIndexEntry(
+                    file, cs.Id, cs.Url, cs.Version, cs.Name, cs.Title,
+                    cs.Status, cs.Description, GetOwner(cs), cs.Date,
+                    cs.Content, CountConcepts(cs.Concept));
+                break;
 
                 case ValueSet vs:
                     var referencedSystems = vs.Compose?.Include?
@@ -1073,28 +1392,14 @@ public class ThoFileService
                         file, l.Id, l.Title, l.Status, l.Mode, l.Entry?.Count ?? 0);
                     break;
 
-                case Provenance p:
-                    provenances[p.Id] = new ProvenanceIndexEntry(
-                        file, p.Id, p.Recorded?.ToString("o"), p.Target?.Count ?? 0);
-                    break;
-            }
+                        case Provenance p:
+                            provenances[p.Id] = new ProvenanceIndexEntry(
+                                file, p.Id, p.Recorded?.ToString("o"), p.Target?.Count ?? 0);
+                            break;
+                    }
+                }
 
-            processedFiles++;
-            if (processedFiles % 50 == 0 || processedFiles == totalFiles)
-                ReportProgress(new IndexingProgress(totalFiles, processedFiles));
-        }
-
-        // Build manifest group index from rendering manifests
-        var manifestGroups = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        var manifestGroupMembers = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        BuildManifestGroupIndex(manifestGroups, manifestGroupMembers);
-
-        ParsingErrorsChanged?.Invoke();
-
-        return new ResourceIndex(codeSystems, valueSets, conceptMaps, bundles, lists, provenances, history, manifestGroups, manifestGroupMembers);
-    }
-
-    private void BuildManifestGroupIndex(
+                private void BuildManifestGroupIndex(
         Dictionary<string, HashSet<string>> manifestGroups,
         Dictionary<string, HashSet<string>> manifestGroupMembers)
     {
@@ -1155,8 +1460,9 @@ public class ThoFileService
         if (bundle.Entry is null)
             return;
 
-        foreach (var entry in bundle.Entry)
+        for (var entryIndex = 0; entryIndex < bundle.Entry.Count; entryIndex++)
         {
+            var entry = bundle.Entry[entryIndex];
             if (entry.Resource is not Provenance prov)
                 continue;
 
@@ -1175,6 +1481,7 @@ public class ThoFileService
 
             var historyEntry = new HistoryEntry(
                 bundle.Id,
+                entryIndex,
                 dateStr ?? "",
                 activityCode,
                 activityDisplay,

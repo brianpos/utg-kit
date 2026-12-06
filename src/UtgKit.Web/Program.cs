@@ -15,7 +15,11 @@ if (args.Any(a => a is "--help" or "-h" or "-?" or "/?"))
                                    current working directory if not specified.
           --urls <url>             URL(s) the server should listen on
                                    (e.g. http://localhost:5099). Comma-separated.
+          --tx <url>               Terminology server for remote $expand fallback.
+                                   Use "n/a" to disable. Defaults to https://tx.fhir.org.
+          --no-tx                  Disable remote $expand fallback.
           --ThoRepo:Path <path>    Canonical configuration form of --repo.
+          --Terminology:Server     Canonical configuration form of --tx.
           -h, --help               Show this help text.
 
         Configuration can also be supplied via environment variables (ThoRepo__Path)
@@ -51,8 +55,16 @@ var switchMappings = new Dictionary<string, string>(StringComparer.OrdinalIgnore
 {
     ["--repo"] = "ThoRepo:Path",
     ["-r"] = "ThoRepo:Path",
+    ["--tx"] = "Terminology:Server",
+    ["-tx"] = "Terminology:Server",
 };
-builder.Configuration.AddCommandLine(args, switchMappings);
+var noTx = args.Any(arg => arg.Equals("--no-tx", StringComparison.OrdinalIgnoreCase));
+var configurationArgs = args
+    .Where(arg => !arg.Equals("--no-tx", StringComparison.OrdinalIgnoreCase))
+    .ToList();
+if (noTx)
+    configurationArgs.Add("--Terminology:Server=n/a");
+builder.Configuration.AddCommandLine(configurationArgs.ToArray(), switchMappings);
 
 // Add Blazor Server services
 builder.Services.AddRazorComponents()

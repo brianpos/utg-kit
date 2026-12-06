@@ -6,41 +6,51 @@ Replicating a simulator of https://terminology.hl7.org/index.html to help with l
 
 ## Quick Start
 
-1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download) and clone the [THO repository](https://github.com/HL7/UTG).
-
-2. Set the path to your local THO repo's `input/sourceOfTruth` directory in `src/UtgKit.Web/appsettings.json`:
-
-   ```json
-   {
-     "ThoRepo": {
-       "Path": "C:/path/to/your/UTG/repo/input/sourceOfTruth"
-     }
-   }
-   ```
-
-   You can also override this in `src/UtgKit.Web/appsettings.Development.json` for local development.
-
-3. Run the web app:
+1. Install the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+2. Install UTG Kit as a global .NET tool:
 
    ```bash
-   cd src
-   dotnet run --project UtgKit.Web
+   dotnet tool install --global UtgKit
    ```
 
-The site will start indexing your THO repository on first load — a progress bar shows the status. Once indexing completes, you can browse CodeSystems, ValueSets, ConceptMaps, and more.
+3. Clone the [THO repository](https://github.com/HL7/UTG), then start UTG Kit from its terminology source directory:
+
+   ```bash
+   cd path/to/UTG/input/sourceOfTruth
+   utgkit
+   ```
+
+   UTG Kit uses the current working directory as the repository path by default. To launch it from another directory, provide the path explicitly:
+
+   ```bash
+   utgkit --repo C:/path/to/UTG/input/sourceOfTruth
+   ```
+
+4. Open the address shown in the console, normally `http://localhost:5000` or the address supplied with `--urls`.
+
+The site indexes the THO repository on first load and displays progress while the index is built. Browse CodeSystems, ValueSets, and ConceptMaps, then leave UTG Kit running while working in your source editor; external file changes are detected automatically.
+
+To update an existing installation:
+
+```bash
+dotnet tool update --global UtgKit
+```
+
+Use `utgkit --help` to see the available command-line options.
 
 ## What It Does
 
 UTG Kit provides contributors to the UTG process with tools to manage THO terminology artifacts (CodeSystems, ValueSets, ConceptMaps):
 
-* **Site Simulator** — a local web server that simulates the THO site, letting you browse and preview CodeSystems, ValueSets, and ConceptMaps before submitting changes.
-* **Import** — import CodeSystems and ValueSets directly from any FHIR publication (including the [FHIR core build](https://build.fhir.org) and HL7 Implementation Guides) into your local THO repository with automatic manifest and provenance tracking.
-* **Resource History** — view provenance-based change history for each resource, extracted from history bundles.
-* **ValueSet Expansion** — expand ValueSets locally using the Firely SDK and your THO repository as the code system source.
-* **Live File Watching** — changes to XML/JSON files in the THO repository are detected automatically and the in-memory index updates in real time (with debouncing for bulk operations).
-* **Rendering Manifest Management** — add or remove resources from rendering manifest groups (e.g. "fhir", "v2", "v3").
-* **MCP Server** — an embedded Model Context Protocol endpoint so AI coding agents can interact with terminology artifacts directly.
-* **CLI Tools** — command-line utilities for validation, diffing, and bulk operations (in progress).
+* **Site Simulator** — browse and preview CodeSystems, ValueSets, and ConceptMaps using a local simulation of terminology.hl7.org.
+* **Inline CodeSystem Authoring** — edit concept displays and Markdown definitions, then save changes directly to the source XML or JSON resource.
+* **Concept Lifecycle** — deprecate a concept without deleting it, and restore it when needed.
+* **Import** — import CodeSystems and ValueSets from FHIR publications, including referenced CodeSystems, with automatic manifest and provenance updates.
+* **Resource History** — view, add, and edit provenance-based history records for CodeSystems and ValueSets.
+* **ValueSet Expansion** — expand ValueSets from local CodeSystems, with an optional terminology-server fallback and a 1,000-concept display limit.
+* **Live File Watching** — automatically refresh the in-memory index when XML or JSON files change externally.
+* **Rendering Manifest Management** — add or remove resources from rendering groups such as `fhir`, `v2`, and `v3`.
+* **XML and JSON Views** — inspect the serialized source representation of supported FHIR resources.
 
 This does not replace the UTG governance process — it streamlines the creation and management of artifacts. You still submit changes through the standard review and approval workflow.
 
@@ -78,7 +88,6 @@ A large volume of content is being migrated from the HL7 core specification into
 
 * **Blazor Server** (.NET 10) — single-process web app with interactive server-side rendering
 * **Firely .NET SDK** (`Hl7.Fhir.R5` v5.13.2) — FHIR resource parsing, serialization, and validation
-* **MCP endpoint** — embedded in the web app via Streamable HTTP transport (`/mcp`)
 * **File system storage** — reads/writes directly from the local THO repo clone (source of truth)
 * **File watcher** — `ThoFileWatcher` background service detects changes and incrementally updates the in-memory index
 * **No separate frontend build** — one language (C#), one build system (`dotnet`)
@@ -87,9 +96,8 @@ A large volume of content is being migrated from the HL7 core specification into
 
 ```
 src/
-├── UtgKit.Web/            # Blazor Server app + MCP endpoint
-│   ├── Components/        # Razor components (Pages, Layout, shared)
-│   └── Mcp/               # MCP tool & resource definitions
+├── UtgKit.Web/            # Blazor Server app packaged as the utgkit dotnet tool
+│   └── Components/        # Razor components (Pages, Layout, shared)
 ├── UtgKit.Core/           # Shared domain logic (FHIR parsing, indexing, import, history)
 │   └── Services/          # ThoFileService, ImportCodeSystemService, ImportValueSetService, etc.
 ├── UtgKit.Cli/            # CLI tools (in progress)
@@ -100,48 +108,66 @@ docs/                      # Project documentation
 .github/                   # CI/CD, copilot instructions
 ```
 
-## Getting Started
+## Running UTG Kit
 
 ### Prerequisites
 
 * [.NET 10 SDK](https://dotnet.microsoft.com/download)
 * A local clone of the [THO repository](https://github.com/HL7/UTG)
 
-### Run the Web App
+### Start from the THO source directory
 
 ```bash
-cd src
-dotnet run --project UtgKit.Web
+cd C:/path/to/UTG/input/sourceOfTruth
+utgkit
 ```
 
-Configure the path to your local THO repo's `input/sourceOfTruth` directory in `src/UtgKit.Web/appsettings.json` (or `appsettings.Development.json`):
-
-```json
-{
-  "ThoRepo": {
-    "Path": "C:/path/to/your/UTG/repo/input/sourceOfTruth"
-  }
-}
-```
-
-### MCP Configuration
-
-Add to your VS Code / AI client MCP settings:
-
-```json
-{
-  "mcpServers": {
-    "utg-kit": {
-      "type": "http",
-      "url": "http://localhost:5000/mcp"
-    }
-  }
-}
-```
-
-### Run Tests
+UTG Kit can also be started from anywhere when the repository path is supplied explicitly:
 
 ```bash
-cd src
-dotnet test
+utgkit --repo C:/path/to/UTG/input/sourceOfTruth
 ```
+
+Choose a different listening address with `--urls`:
+
+```bash
+utgkit --repo C:/path/to/UTG/input/sourceOfTruth --urls http://localhost:5099
+```
+
+### Command-line options
+
+| Option | Description |
+| --- | --- |
+| `-r <path>`, `--repo <path>` | Path to the THO source-of-truth directory. Defaults to the current working directory. |
+| `--urls <url>` | Listening URL or comma-separated URLs. |
+| `-tx <url>`, `--tx <url>` | Terminology server used when local ValueSet expansion cannot be completed. Defaults to `https://tx.fhir.org`. |
+| `--no-tx` | Disable the remote terminology expansion fallback. Equivalent to `--tx n/a`. |
+| `--ThoRepo:Path <path>` | Canonical configuration key for the repository path. |
+| `--Terminology:Server <url>` | Canonical configuration key for the terminology server. |
+| `-h`, `--help` | Show command-line help. |
+
+Examples:
+
+```bash
+# Listen on a different port
+utgkit --repo C:/path/to/UTG/input/sourceOfTruth --urls http://localhost:5099
+
+# Use a different terminology server
+utgkit --repo C:/path/to/UTG/input/sourceOfTruth --tx https://tx.example.org/r4
+
+# Do not use a remote terminology server
+utgkit --repo C:/path/to/UTG/input/sourceOfTruth --no-tx
+```
+
+The canonical values can also be supplied through environment variables using .NET configuration naming, for example `ThoRepo__Path` and `Terminology__Server`. Command-line values take precedence.
+
+Remote expansions are requested using the locally loaded ValueSet definition and are limited to 1,000 returned concepts. Any truncated display is identified as a subset.
+
+### Update or uninstall
+
+```bash
+dotnet tool update --global UtgKit
+dotnet tool uninstall --global UtgKit
+```
+
+For source builds and contributor workflows, see [Development](docs/development.md).
