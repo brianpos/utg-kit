@@ -15,13 +15,13 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write   # needed to create the git tag / release
-
 jobs:
   publish:
     name: Pack and Push
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # needed to create the git tag
+      id-token: write   # needed for NuGet trusted publishing
 
     env:
       DOTNET_NOLOGO: true
@@ -77,10 +77,17 @@ jobs:
           path: ${{ env.NUPKG_DIR }}/*.nupkg
           if-no-files-found: error
 
+      - name: NuGet login
+        if: ${{ inputs.dry_run == false }}
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Push to NuGet.org
         if: ${{ inputs.dry_run == false }}
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: >
           dotnet nuget push "$NUPKG_DIR/*.nupkg"
           --api-key "$NUGET_API_KEY"
