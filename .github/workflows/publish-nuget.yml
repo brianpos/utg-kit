@@ -92,7 +92,6 @@ jobs:
           dotnet nuget push "$NUPKG_DIR/*.nupkg"
           --api-key "$NUGET_API_KEY"
           --source https://api.nuget.org/v3/index.json
-          --skip-duplicate
 
       - name: Tag release
         if: ${{ inputs.dry_run == false }}
