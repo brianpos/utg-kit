@@ -88,12 +88,21 @@
 }
 
 /* Concept table */
+.tho-concept-table-container {
+    overflow-x: auto;
+    margin-bottom: 1.5rem;
+}
+
 .tho-concept-table {
     width: 100%;
+    min-width: 48rem;
     table-layout: fixed;
     border-collapse: collapse;
-    margin-bottom: 1.5rem;
     font-size: 0.875rem;
+}
+
+.concept-level-heading {
+    width: 3.5rem;
 }
 
 .concept-code-heading,
@@ -109,8 +118,7 @@
 
 .tho-concept-table .concept-definition-heading,
 .tho-concept-table .concept-definition-cell {
-    width: 48%;
-    min-width: 24rem;
+    overflow-wrap: anywhere;
 }
 
 .tho-concept-table th {
@@ -132,11 +140,13 @@
 }
 
 .tho-concept-table code {
+    min-width: 0;
     background: #f0f0f0;
     padding: 0.1em 0.3em;
     border-radius: 3px;
     font-size: 0.85em;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .concept-actions-heading,
@@ -166,6 +176,7 @@
     align-items: center;
     gap: 0.45rem;
     flex-wrap: wrap;
+    padding-left: min(calc(var(--concept-depth) * 1.2rem), 50%);
 }
 
 .concept-status-deprecated {

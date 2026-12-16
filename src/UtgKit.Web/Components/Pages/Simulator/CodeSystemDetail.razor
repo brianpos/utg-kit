@@ -141,12 +141,13 @@ else
         {
             <div class="tho-inline-error" role="alert">@editError</div>
         }
+        <div class="tho-concept-table-container">
         <table class="tho-concept-table">
             <thead>
                 <tr>
                     @if (hasNestedConcepts)
                     {
-                        <th>Lvl</th>
+                        <th class="concept-level-heading">Lvl</th>
                     }
                     <th class="concept-code-heading">Code</th>
                     <th class="concept-display-heading">Display</th>
@@ -162,8 +163,8 @@ else
                         {
                             <td>@level</td>
                         }
-                        <td class="concept-code-cell" style="padding-left: @(0.75 + (level - 1) * 1.2)rem">
-                            <div class="concept-code-content">
+                        <td class="concept-code-cell">
+                            <div class="concept-code-content" style="--concept-depth: @(level - 1)">
                                 <code>@concept.Code</code>
                                 @if (IsDeprecated(concept))
                                 {
@@ -250,6 +251,7 @@ else
                 }
             </tbody>
         </table>
+        </div>
     }
 
     <ResourceHistory ResourceReference="@($"CodeSystem/{Id}")" />
