@@ -22,7 +22,7 @@
     <ToolCommandName>utgkit</ToolCommandName>
     <PackageId>UtgKit</PackageId>
     <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\nupkg</PackageOutputPath>
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
     <Authors>Brian Postlethwaite</Authors>
     <Description>UTG Kit - toolkit (Blazor UI) for Universal Terminology Governance contributors working with terminology.hl7.org.</Description>
     <PackageTags>fhir;hl7;terminology;utg;tho;blazor</PackageTags>
